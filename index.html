@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>MTT Preflop Trainer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--panel2:#1a2940;--line:#2b3a52;--text:#edf3fb;--muted:#9aabc1;--green:#35c58a;--red:#f06b75;--gold:#e9bd62;--blue:#79aefc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:900px;margin:auto;padding:22px 16px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+h1{font-size:23px;margin:0}.sub{color:var(--muted);font-size:13px;margin-top:4px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;margin:14px 0}
+.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+select,input,button{font:inherit}select,input{width:100%;background:#0d1727;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px}
+button{border:0;border-radius:10px;padding:12px 15px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--green);color:#062319}.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+.small{font-size:12px;padding:8px 10px}.hand{font-size:58px;font-weight:800;letter-spacing:1px;text-align:center;margin:8px 0 0}
+.meta{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:5px 10px}
+.rng{font-size:31px;font-weight:800;text-align:center;margin:8px 0}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:15px}
+.action{background:#23334b;color:white;border:1px solid #3a4d68}.action.selected{outline:2px solid var(--blue);background:#2b4567}
+.action.raise{border-color:#287c5d}.action.limp{border-color:#8b6d32}.action.fold{border-color:#79424b}
+.result{padding:13px;border-radius:10px;text-align:center;margin-top:13px;font-weight:700}
+.good{background:#123a2d;color:#80e2b6}.bad{background:#421f29;color:#ff9aa3}.neutral{background:#27344a;color:#d6e2f2}
+.freqs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}.freq{padding:8px 12px;background:var(--panel2);border-radius:9px;font-size:13px}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.muted{color:var(--muted)}.notice{font-size:13px;color:var(--muted);line-height:1.65}
+details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--panel2);border-radius:10px;padding:10px;text-align:center}.stat b{font-size:20px;display:block}
+.hidden{display:none!important}.file{display:none}
+@media(max-width:520px){main{padding:16px 12px 40px}.controls{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr 1fr}.actions button:last-child:nth-child(3){grid-column:1/-1}.hand{font-size:50px}.panel{padding:14px}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI</div></div>
+    <button class="secondary small" id="settingsBtn">データ管理</button>
+  </header>
+
+  <section class="panel">
+    <div class="controls">
+      <div><label for="position">ポジション</label><select id="position">
+        <option value="SB">SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
+        <option value="LJ">LJ</option><option value="HJ">HJ</option><option value="+1">+1</option><option value="UTG">UTG</option>
+      </select></div>
+      <div><label for="stack">スタック（実効）</label><select id="stack">
+        <option>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
+      </select></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="meta"><span class="pill" id="spot">SB · 100bb</span><span class="pill">問題 <b id="qnum">0</b></span></div>
+    <div class="hand" id="hand">A♠ K♦</div>
+    <div class="rng">RNG <span id="rng">—</span></div>
+    <div class="meta"><span class="pill">1～100の一様乱数</span><span class="pill" id="dataStatus">データ未登録</span></div>
+    <div class="actions" id="actions">
+      <button class="action raise" data-action="raise">RAISE</button>
+      <button class="action limp" data-action="limp">LIMP</button>
+      <button class="action fold" data-action="fold">FOLD</button>
+    </div>
+    <div id="result" class="result neutral">「次の問題」を押して開始してください。</div>
+    <div class="freqs" id="freqs"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="nextBtn">次の問題</button>
+      <button class="secondary" id="showBtn" disabled>頻度を確認</button>
+    </div>
+    <p class="notice" id="hint">各ハンドは52枚から2枚をランダムに配る方式（1,326コンボ一様）で出題します。</p>
+  </section>
+
+  <section class="panel">
+    <div class="stats">
+      <div class="stat"><span class="muted">回答数</span><b id="answered">0</b></div>
+      <div class="stat"><span class="muted">正解</span><b id="correct">0</b></div>
+      <div class="stat"><span class="muted">正解率</span><b id="accuracy">—</b></div>
+    </div>
+    <p class="notice">正解率は回答した問題のうち、RNGで選ばれたアクションと一致した割合です。</p>
+  </section>
+
+  <section class="panel hidden" id="settings">
+    <details open>
+      <summary>レンジデータの読み込み・管理</summary>
+      <p class="notice">CSV列：position,stack,hand,raise,limp,fold。頻度は0～100の数値（%）。SB以外はlimpを0にしてください。各ハンドの頻度合計は100にします。</p>
+      <div class="row">
+        <button class="primary" id="importBtn">CSVを読み込む</button>
+        <button class="secondary" id="exportBtn">現在のデータをCSV出力</button>
+        <input class="file" type="file" id="fileInput" accept=".csv,text/csv">
+      </div>
+      <p class="notice" id="dataCount">登録データ：0ハンド</p>
+      <div class="row">
+        <button class="secondary" id="templateBtn">空のCSVテンプレート</button>
+        <button class="secondary" id="clearBtn">データを消去</button>
+      </div>
+      <p class="notice">データはこのブラウザ内に保存されます。GitHub Pagesに公開しても、利用者ごとのブラウザ内保存です。別端末へ移す場合はCSV出力・読み込みを使ってください。</p>
+    </details>
+  </section>
+
+  <footer class="notice">注意：初期状態ではGTO頻度は収録していません。GTO Wizardで確認した値をCSVで登録してからクイズを利用してください。+2は8-max対象外です。</footer>
+</main>
+<script>
+const POS=['SB','BTN','CO','LJ','HJ','+1','UTG'];
+const STACKS=[100,60,50,40,20,12,10];
+const SUITS=['♠','♥','♦','♣'], RANKS='23456789TJQKA';
+const KEY='mttPreflopTrainerRangesV1';
+let ranges={}, current=null, q=0, answered=0, correct=0, revealed=false;
+
+function load(){try{ranges=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){ranges={}} updateCount()}
+function save(){localStorage.setItem(KEY,JSON.stringify(ranges));updateCount()}
+function handClass(a,b){
+  let r1=RANKS.indexOf(a[0]),r2=RANKS.indexOf(b[0]), hi=Math.max(r1,r2),lo=Math.min(r1,r2);
+  let x=RANKS[hi],y=RANKS[lo];
+  if(hi===lo)return x+y;
+  return x+y+(a[1]===b[1]?'s':'o');
+}
+function deal(){
+  const deck=[]; for(const r of RANKS)for(const s of SUITS)deck.push(r+s);
+  const i=Math.floor(Math.random()*1326), j=Math.floor(Math.random()*1325);
+  let a=deck[i], b=deck[j>=i?j+1:j];
+  const c=handClass(a,b);
+  // Card display ordered by rank, but keep actual suits.
+  if(RANKS.indexOf(a[0])<RANKS.indexOf(b[0]))[a,b]=[b,a];
+  return {a,b,cls:c};
+}
+function key(){return `${document.querySelector('#position').value}|${document.querySelector('#stack').value}`}
+function getData(cls){return ranges[key()]?.[cls]||null}
+function chooseAction(freq,rng){
+  let x=0;
+  for(const act of ['raise','limp','fold']){x+=Number(freq[act]||0);if(rng<=x+1e-9)return act}
+  return 'fold';
+}
+function pct(v){return `${Number(v).toFixed(Number(v)%1?1:0)}%`}
+function newQuestion(){
+  const h=deal(),rng=1+Math.floor(Math.random()*100), data=getData(h.cls);
+  current={...h,rng,data,correctAction:data?chooseAction(data,rng):null};
+  q++;revealed=false;
+  document.querySelector('#qnum').textContent=q;
+  document.querySelector('#hand').textContent=h.a[0]+h.a[1]+'  '+h.b[0]+h.b[1];
+  document.querySelector('#rng').textContent=rng;
+  document.querySelector('#spot').textContent=`${document.querySelector('#position').value} · ${document.querySelector('#stack').value}bb`;
+  document.querySelector('#dataStatus').textContent=data?'頻度登録済み':'データ未登録';
+  document.querySelector('#result').className='result neutral';
+  document.querySelector('#result').textContent=data?'アクションを選択してください。':`${h.cls} の頻度データがありません。CSVに登録してください。`;
+  document.querySelector('#freqs').innerHTML='';
+  document.querySelector('#showBtn').disabled=!data;
+  document.querySelectorAll('.action').forEach(b=>{b.classList.remove('selected');b.disabled=!data || (b.dataset.action==='limp'&&document.querySelector('#position').value!=='SB')});
+  document.querySelector('#hint').textContent=`ハンド分類：${h.cls} ／ RNG：${rng}。${data?'アクションを選んでください。':'このハンドのデータを登録すると判定できます。'}`;
+}
+function showFreq(){
+  if(!current?.data)return;
+  const f=current.data, pos=document.querySelector('#position').value;
+  const arr=[['RAISE',f.raise],...(pos==='SB'?[['LIMP',f.limp]]:[]),['FOLD',f.fold]];
+  document.querySelector('#freqs').innerHTML=arr.map(([a,v])=>`<span class="freq">${a}：<b>${pct(v)}</b></span>`).join('');
+  revealed=true;
+}
+function answer(action){
+  if(!current?.data||current.correctAction===null||revealed)return;
+  answered++;
+  const ok=action===current.correctAction;if(ok)correct++;
+  const result=document.querySelector('#result');
+  result.className='result '+(ok?'good':'bad');
+  result.textContent=(ok?'○ 正解！':'× 不正解')+`　正解アクション：${current.correctAction.toUpperCase()}`;
+  showFreq();revealed=true;
+  document.querySelectorAll('.action').forEach(b=>b.disabled=true);
+  document.querySelector('#showBtn').disabled=true;
+  document.querySelector('#answered').textContent=answered;
+  document.querySelector('#correct').textContent=correct;
+  document.querySelector('#accuracy').textContent=pct(correct/answered*100);
+}
+function parseCSV(text){
+  const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+  const header=lines.shift().split(',').map(x=>x.trim().toLowerCase());
+  const ix=Object.fromEntries(['position','stack','hand','raise','limp','fold'].map(k=>[k,header.indexOf(k)]));
+  if(Object.values(ix).some(v=>v<0))throw Error('CSVヘッダーは position,stack,hand,raise,limp,fold にしてください。');
+  const next={};
+  for(let n=0;n<lines.length;n++){
+    if(!lines[n].trim())continue;
+    const cols=lines[n].split(',').map(x=>x.trim()),p=cols[ix.position],s=String(Number(cols[ix.stack])),h=cols[ix.hand].toUpperCase();
+    if(!POS.includes(p)||!STACKS.includes(Number(s))||!validHand(h))throw Error(`${n+2}行目：ポジション・スタック・ハンドを確認してください。`);
+    const vals={raise:Number(cols[ix.raise]),limp:Number(cols[ix.limp]),fold:Number(cols[ix.fold])};
+    if(Object.values(vals).some(v=>!Number.isFinite(v)||v<0||v>100))throw Error(`${n+2}行目：頻度は0～100で入力してください。`);
+    if(Math.abs(vals.raise+vals.limp+vals.fold-100)>0.15)throw Error(`${n+2}行目：頻度合計が100%ではありません（${p} ${s}bb ${h}）。`);
+    if(p!=='SB'&&vals.limp!==0)throw Error(`${n+2}行目：SB以外のLIMP頻度は0にしてください。`);
+    (next[`${p}|${s}`]??={})[h]=vals;
+  }
+  ranges=next;save();
+}
+function validHand(h){return /^(AA|KK|QQ|JJ|TT|99|88|77|66|55|44|33|22|AKs|AKo|AQs|AQo|AJs|AJo|ATs|ATo|A9s|A9o|A8s|A8o|A7s|A7o|A6s|A6o|A5s|A5o|A4s|A4o|A3s|A3o|A2s|A2o|KQs|KQo|KJs|KJo|KTs|KTo|K9s|K9o|K8s|K8o|K7s|K7o|K6s|K6o|K5s|K5o|K4s|K4o|K3s|K3o|K2s|K2o|QJs|QJo|QTs|QTo|Q9s|Q9o|Q8s|Q8o|Q7s|Q7o|Q6s|Q6o|Q5s|Q5o|Q4s|Q4o|Q3s|Q3o|Q2s|Q2o|JTs|JTo|J9s|J9o|J8s|J8o|J7s|J7o|J6s|J6o|J5s|J5o|J4s|J4o|J3s|J3o|J2s|J2o|T9s|T9o|T8s|T8o|T7s|T7o|T6s|T6o|T5s|T5o|T4s|T4o|T3s|T3o|T2s|T2o|98s|98o|97s|97o|96s|96o|95s|95o|94s|94o|93s|93o|92s|92o|87s|87o|86s|86o|85s|85o|84s|84o|83s|83o|82s|82o|76s|76o|75s|75o|74s|74o|73s|73o|72s|72o|65s|65o|64s|64o|63s|63o|62s|62o|54s|54o|53s|53o|52s|52o|43s|43o|42s|42o|32s|32o)$/.test(h)}
+function csvText(data){
+  const out=['position,stack,hand,raise,limp,fold'];
+  for(const p of POS)for(const s of STACKS)for(const h of allHands()){
+    const f=data[`${p}|${s}`]?.[h];if(f)out.push([p,s,h,f.raise,f.limp,f.fold].join(','));
+  }return out.join('\n');
+}
+function allHands(){const a=[];for(let i=12;i>=0;i--)for(let j=12;j>=0;j--){if(i===j)a.push(RANKS[i]+RANKS[j]);else a.push(RANKS[Math.max(i,j)]+RANKS[Math.min(i,j)]+(i>j?'s':'o'))}return a}
+function download(name,content,type='text/csv;charset=utf-8'){
+  const blob=new Blob(['\uFEFF'+content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
+}
+function updateCount(){let n=0;for(const spot of Object.values(ranges))n+=Object.keys(spot).length;const el=document.querySelector('#dataCount');if(el)el.textContent=`登録データ：${n} / 8,281ハンド（全49レンジ × 169ハンド）`}
+document.querySelector('#nextBtn').onclick=newQuestion;
+document.querySelectorAll('.action').forEach(b=>b.onclick=()=>answer(b.dataset.action));
+document.querySelector('#showBtn').onclick=showFreq;
+document.querySelector('#settingsBtn').onclick=()=>document.querySelector('#settings').classList.toggle('hidden');
+document.querySelector('#position').onchange=()=>{if(current)newQuestion()};
+document.querySelector('#stack').onchange=()=>{if(current)newQuestion()};
+document.querySelector('#importBtn').onclick=()=>document.querySelector('#fileInput').click();
+document.querySelector('#fileInput').onchange=async e=>{try{parseCSV(await e.target.files[0].text());alert('CSVを読み込みました。')}catch(err){alert(err.message)}e.target.value=''};
+document.querySelector('#exportBtn').onclick=()=>download('mtt_ranges.csv',csvText(ranges));
+document.querySelector('#templateBtn').onclick=()=>download('mtt_ranges_template.csv','position,stack,hand,raise,limp,fold\n');
+document.querySelector('#clearBtn').onclick=()=>{if(confirm('登録データをすべて削除しますか？')){ranges={};save();alert('削除しました')}};
+load();
+</script>
+</body>
+</html>
