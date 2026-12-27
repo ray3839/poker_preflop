@@ -179,6 +179,7 @@ function parseCSV(text){
   for(let n=0;n<lines.length;n++){
     if(!lines[n].trim())continue;
     const cols=lines[n].split(',').map(x=>x.trim()),p=cols[ix.position],s=String(Number(cols[ix.stack])),h=cols[ix.hand].toUpperCase();
+    if(cols[ix.raise] === '' || cols[ix.limp] === '' || cols[ix.fold] === '') continue;
     if(!POS.includes(p)||!STACKS.includes(Number(s))||!validHand(h))throw Error(`${n+2}行目：ポジション・スタック・ハンドを確認してください。`);
     const vals={raise:Number(cols[ix.raise]),limp:Number(cols[ix.limp]),fold:Number(cols[ix.fold])};
     if(Object.values(vals).some(v=>!Number.isFinite(v)||v<0||v>100))throw Error(`${n+2}行目：頻度は0～100で入力してください。`);
