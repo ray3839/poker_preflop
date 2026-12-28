@@ -37,11 +37,15 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
 <body>
 <main>
   <header class="top">
-    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI</div></div>
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v2</div></div>
     <button class="secondary small" id="settingsBtn">データ管理</button>
   </header>
 
   <section class="panel">
+    <div class="row">
+      <p class="notice" id="sourceStatus" role="status" aria-live="polite">CSVの読み込みを準備しています。</p>
+      <button class="secondary small" id="reloadBtn">公開CSVを再読み込み</button>
+    </div>
     <div class="controls">
       <div><label for="position">ポジション</label><select id="position">
         <option value="SB">SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
@@ -107,6 +111,7 @@ const STACKS=[100,60,50,40,20,12,10];
 const SUITS=['♠','♥','♦','♣'], RANKS='23456789TJQKA';
 const KEY='mttPreflopTrainerRangesV1';
 let ranges={}, current=null, q=0, answered=0, correct=0, revealed=false;
+let sourceRequest=0;
 
 function load(){try{ranges=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){ranges={}} updateCount();selectRegisteredSpot()}
 function selectRegisteredSpot(){
@@ -229,7 +234,7 @@ function validHand(h){
   if(h[0]===h[1])return h.length===2;
   return h.length===3&&RANKS.indexOf(h[0])>RANKS.indexOf(h[1]);
 }
-function parseCSV(text){
+function parseCSV(text,{persist=true}={}){
   const rows=readCSV(text).filter(r=>r.fields.some(Boolean));
   if(!rows.length)throw Error('CSVが空です。');
   const header=rows.shift().fields.map(x=>x.toLowerCase());
@@ -262,7 +267,7 @@ function parseCSV(text){
     spot[h]=vals;count++;
   }
   if(!count)throw Error('入力済みの頻度がありません。既存データは変更していません。');
-  ranges=next;const saved=save();
+  ranges=next;const saved=persist?save():(updateCount(),true);
   return {count,skipped,aliases,saved};
 }
 function csvText(data){
@@ -294,10 +299,39 @@ document.querySelector('#settingsBtn').onclick=()=>document.querySelector('#sett
 document.querySelector('#position').onchange=()=>{if(current)newQuestion()};
 document.querySelector('#stack').onchange=()=>{if(current)newQuestion()};
 document.querySelector('#importBtn').onclick=()=>document.querySelector('#fileInput').click();
+function sourceStatus(message){document.querySelector('#sourceStatus').textContent=message}
+async function loadPublishedCSV(){
+  const request=++sourceRequest;
+  if(!['http:','https:'].includes(location.protocol)){
+    sourceStatus('ローカルファイルではCSVを手動で読み込んでください。');
+    return;
+  }
+  sourceStatus('同じフォルダの mtt_ranges.csv を読み込み中です。');
+  try{
+    const url=new URL('./mtt_ranges.csv',location.href);
+    const response=await fetch(url,{cache:'no-store'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const csv=await response.text();
+    if(request!==sourceRequest)return;
+    const info=parseCSV(csv,{persist:false});
+    selectRegisteredSpot();
+    sourceStatus('公開CSVを読み込みました（'+info.count+'ハンド）。'+
+      (info.aliases?'「1」を「+1」として処理：'+info.aliases+'行。':''));
+    if(current)newQuestion();
+  }catch(err){
+    if(request!==sourceRequest)return;
+    const fallback=Object.keys(ranges).length?'現在の登録データを保持します。':'データ管理から手動で読み込めます。';
+    sourceStatus('公開CSVを読み込めませんでした（'+err.message+'）。'+fallback);
+  }
+}
+document.querySelector('#reloadBtn').onclick=loadPublishedCSV;
 document.querySelector('#fileInput').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
+  const request=++sourceRequest;
   try{
-    const info=parseCSV(await file.text());selectRegisteredSpot();newQuestion();
+    const csv=await file.text();if(request!==sourceRequest)return;
+    const info=parseCSV(csv);selectRegisteredSpot();newQuestion();
+    sourceStatus('手動CSVを読み込みました（'+info.count+'ハンド）。');
     alert(`${info.count}ハンドを読み込みました。空欄 ${info.skipped}行をスキップしました。`+
       (info.aliases?`\n「1」を「+1」として読み込んだ行：${info.aliases}`:'')+
       (info.saved?'':'\nブラウザに保存できませんでした。CSV出力でバックアップしてください。'));
@@ -307,6 +341,7 @@ document.querySelector('#exportBtn').onclick=()=>download('mtt_ranges.csv',csvTe
 document.querySelector('#templateBtn').onclick=()=>download('mtt_ranges_template.csv',templateCSV());
 document.querySelector('#clearBtn').onclick=()=>{if(confirm('登録データをすべて削除しますか？')){ranges={};save();alert('削除しました')}};
 load();
+loadPublishedCSV();
 </script>
 </body>
 </html>
