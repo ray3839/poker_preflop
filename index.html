@@ -59,9 +59,9 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
     <div class="rng">RNG <span id="rng">—</span></div>
     <div class="meta"><span class="pill">1～100の一様乱数</span><span class="pill" id="dataStatus">データ未登録</span></div>
     <div class="actions" id="actions">
-      <button class="action raise" data-action="raise">RAISE</button>
-      <button class="action limp" data-action="limp">LIMP</button>
-      <button class="action fold" data-action="fold">FOLD</button>
+      <button class="action raise" data-action="raise" disabled>RAISE</button>
+      <button class="action limp" data-action="limp" disabled>LIMP</button>
+      <button class="action fold" data-action="fold" disabled>FOLD</button>
     </div>
     <div id="result" class="result neutral">「次の問題」を押して開始してください。</div>
     <div class="freqs" id="freqs"></div>
@@ -69,7 +69,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
       <button class="primary" id="nextBtn">次の問題</button>
       <button class="secondary" id="showBtn" disabled>頻度を確認</button>
     </div>
-    <p class="notice" id="hint">各ハンドは52枚から2枚をランダムに配る方式（1,326コンボ一様）で出題します。</p>
+    <p class="notice" id="hint">登録済みのハンドのコンボから一様に出題します。未登録の場合は52枚から2枚を抽選します。</p>
   </section>
 
   <section class="panel">
@@ -108,22 +108,41 @@ const SUITS=['♠','♥','♦','♣'], RANKS='23456789TJQKA';
 const KEY='mttPreflopTrainerRangesV1';
 let ranges={}, current=null, q=0, answered=0, correct=0, revealed=false;
 
-function load(){try{ranges=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){ranges={}} updateCount()}
-function save(){localStorage.setItem(KEY,JSON.stringify(ranges));updateCount()}
+function load(){try{ranges=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){ranges={}} updateCount();selectRegisteredSpot()}
+function selectRegisteredSpot(){
+  if(ranges[key()]&&Object.keys(ranges[key()]).length)return;
+  const first=Object.keys(ranges)[0];
+  if(first){const [p,s]=first.split('|');document.querySelector('#position').value=p;document.querySelector('#stack').value=s}
+}
+function save(){
+  let saved=true;
+  try{localStorage.setItem(KEY,JSON.stringify(ranges))}catch(e){saved=false}
+  updateCount();return saved;
+}
 function handClass(a,b){
   let r1=RANKS.indexOf(a[0]),r2=RANKS.indexOf(b[0]), hi=Math.max(r1,r2),lo=Math.min(r1,r2);
   let x=RANKS[hi],y=RANKS[lo];
   if(hi===lo)return x+y;
   return x+y+(a[1]===b[1]?'s':'o');
 }
+// Each physical two-card combination has equal weight.
+const COMBOS=(()=>{
+  const deck=[],out=[];
+  for(const r of RANKS)for(const suit of SUITS)deck.push(r+suit);
+  for(let i=0;i<deck.length;i++)for(let j=i+1;j<deck.length;j++){
+    let a=deck[i],b=deck[j];
+    const cls=handClass(a,b);
+    if(RANKS.indexOf(a[0])<RANKS.indexOf(b[0]))[a,b]=[b,a];
+    out.push({a,b,cls});
+  }
+  return out;
+})();
 function deal(){
-  const deck=[]; for(const r of RANKS)for(const s of SUITS)deck.push(r+s);
-  const i=Math.floor(Math.random()*1326), j=Math.floor(Math.random()*1325);
-  let a=deck[i], b=deck[j>=i?j+1:j];
-  const c=handClass(a,b);
-  // Card display ordered by rank, but keep actual suits.
-  if(RANKS.indexOf(a[0])<RANKS.indexOf(b[0]))[a,b]=[b,a];
-  return {a,b,cls:c};
+  const spotData=ranges[key()];
+  const pool=spotData && Object.keys(spotData).length
+    ? COMBOS.filter(c=>Object.hasOwn(spotData,c.cls)) : COMBOS;
+  const available=pool.length?pool:COMBOS;
+  return available[Math.floor(Math.random()*available.length)];
 }
 function key(){return `${document.querySelector('#position').value}|${document.querySelector('#stack').value}`}
 function getData(cls){return ranges[key()]?.[cls]||null}
@@ -170,26 +189,82 @@ function answer(action){
   document.querySelector('#correct').textContent=correct;
   document.querySelector('#accuracy').textContent=pct(correct/answered*100);
 }
-function parseCSV(text){
-  const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
-  const header=lines.shift().split(',').map(x=>x.trim().toLowerCase());
-  const ix=Object.fromEntries(['position','stack','hand','raise','limp','fold'].map(k=>[k,header.indexOf(k)]));
-  if(Object.values(ix).some(v=>v<0))throw Error('CSVヘッダーは position,stack,hand,raise,limp,fold にしてください。');
-  const next={};
-  for(let n=0;n<lines.length;n++){
-    if(!lines[n].trim())continue;
-    const cols=lines[n].split(',').map(x=>x.trim()),p=cols[ix.position],s=String(Number(cols[ix.stack])),h=cols[ix.hand].toUpperCase();
-    if(cols[ix.raise] === '' || cols[ix.limp] === '' || cols[ix.fold] === '') continue;
-    if(!POS.includes(p)||!STACKS.includes(Number(s))||!validHand(h))throw Error(`${n+2}行目：ポジション・スタック・ハンドを確認してください。`);
-    const vals={raise:Number(cols[ix.raise]),limp:Number(cols[ix.limp]),fold:Number(cols[ix.fold])};
-    if(Object.values(vals).some(v=>!Number.isFinite(v)||v<0||v>100))throw Error(`${n+2}行目：頻度は0～100で入力してください。`);
-    if(Math.abs(vals.raise+vals.limp+vals.fold-100)>0.15)throw Error(`${n+2}行目：頻度合計が100%ではありません（${p} ${s}bb ${h}）。`);
-    if(p!=='SB'&&vals.limp!==0)throw Error(`${n+2}行目：SB以外のLIMP頻度は0にしてください。`);
-    (next[`${p}|${s}`]??={})[h]=vals;
+// Parse quoted fields, escaped quotes and LF/CRLF/CR line endings.
+function readCSV(text){
+  text=text.replace(/^\uFEFF/,'');
+  const rows=[];let fields=[],field='',quoted=false,line=1,rowLine=1,closed=false;
+  function finishField(){fields.push(field.trim());field='';closed=false}
+  function finishRow(){finishField();rows.push({line:rowLine,fields});fields=[]}
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted){
+      if(c==='"'){
+        if(text[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}
+      }else if(c==='\r'||c==='\n'){
+        if(c==='\r'&&text[i+1]==='\n')i++;
+        field+='\n';line++;
+      }else field+=c;
+    }else if(c===','){finishField()}
+    else if(c==='\r'||c==='\n'){
+      if(c==='\r'&&text[i+1]==='\n')i++;
+      finishRow();line++;rowLine=line;
+    }else if(c==='"'){
+      if(field.trim()||closed)throw Error(`${line}行目：CSVの引用符を確認してください。`);
+      field='';quoted=true;
+    }else{
+      if(closed&&c.trim())throw Error(`${line}行目：CSVの引用符を確認してください。`);
+      field+=c;
+    }
   }
-  ranges=next;save();
+  if(quoted)throw Error(`${rowLine}行目：CSVの引用符が閉じていません。`);
+  if(field||fields.length||closed)finishRow();
+  return rows;
 }
-function validHand(h){return /^(AA|KK|QQ|JJ|TT|99|88|77|66|55|44|33|22|AKs|AKo|AQs|AQo|AJs|AJo|ATs|ATo|A9s|A9o|A8s|A8o|A7s|A7o|A6s|A6o|A5s|A5o|A4s|A4o|A3s|A3o|A2s|A2o|KQs|KQo|KJs|KJo|KTs|KTo|K9s|K9o|K8s|K8o|K7s|K7o|K6s|K6o|K5s|K5o|K4s|K4o|K3s|K3o|K2s|K2o|QJs|QJo|QTs|QTo|Q9s|Q9o|Q8s|Q8o|Q7s|Q7o|Q6s|Q6o|Q5s|Q5o|Q4s|Q4o|Q3s|Q3o|Q2s|Q2o|JTs|JTo|J9s|J9o|J8s|J8o|J7s|J7o|J6s|J6o|J5s|J5o|J4s|J4o|J3s|J3o|J2s|J2o|T9s|T9o|T8s|T8o|T7s|T7o|T6s|T6o|T5s|T5o|T4s|T4o|T3s|T3o|T2s|T2o|98s|98o|97s|97o|96s|96o|95s|95o|94s|94o|93s|93o|92s|92o|87s|87o|86s|86o|85s|85o|84s|84o|83s|83o|82s|82o|76s|76o|75s|75o|74s|74o|73s|73o|72s|72o|65s|65o|64s|64o|63s|63o|62s|62o|54s|54o|53s|53o|52s|52o|43s|43o|42s|42o|32s|32o)$/.test(h)}
+function normalizeHand(h){
+  const t=h.trim().toUpperCase();
+  return t.length===3?t.slice(0,2)+t[2].toLowerCase():t;
+}
+function validHand(h){
+  if(!/^[2-9TJQKA]{2}[so]?$/.test(h))return false;
+  if(h[0]===h[1])return h.length===2;
+  return h.length===3&&RANKS.indexOf(h[0])>RANKS.indexOf(h[1]);
+}
+function parseCSV(text){
+  const rows=readCSV(text).filter(r=>r.fields.some(Boolean));
+  if(!rows.length)throw Error('CSVが空です。');
+  const header=rows.shift().fields.map(x=>x.toLowerCase());
+  const names=['position','stack','hand','raise','limp','fold'];
+  const ix=Object.fromEntries(names.map(k=>[k,header.indexOf(k)]));
+  if(names.some(k=>header.filter(v=>v===k).length!==1))
+    throw Error('CSVヘッダーは position,stack,hand,raise,limp,fold にしてください。');
+  const next={};let count=0,skipped=0,aliases=0;
+  for(const {line,fields:cols} of rows){
+    const raw=['raise','limp','fold'].map(k=>cols[ix[k]]??'');
+    if(raw.every(v=>v==='')){skipped++;continue}
+    if(raw.some(v=>v===''))throw Error(`${line}行目：Raise / Limp / Fold をすべて入力してください。`);
+    if(cols.length!==header.length)throw Error(`${line}行目：列数を確認してください。`);
+    let p=(cols[ix.position]??'').toUpperCase();
+    if(p==='1'){p='+1';aliases++} // Numbers may export +1 as 1.
+    const stackText=cols[ix.stack]??'',s=String(Number(stackText));
+    const h=normalizeHand(cols[ix.hand]??'');
+    if(!POS.includes(p)||!/^\d+(?:\.0+)?$/.test(stackText)||!STACKS.includes(Number(s))||!validHand(h))
+      throw Error(`${line}行目：ポジション・スタック・ハンドを確認してください（${p} / ${stackText} / ${h}）。`);
+    if(raw.some(v=>!/^\d+(?:\.\d+)?$|^\.\d+$/.test(v)))
+      throw Error(`${line}行目：頻度は0～100の数値で入力してください。`);
+    const [raise,limp,fold]=raw.map(Number),vals={raise,limp,fold};
+    if(Object.values(vals).some(v=>!Number.isFinite(v)||v<0||v>100))
+      throw Error(`${line}行目：頻度は0～100で入力してください。`);
+    if(Math.abs(raise+limp+fold-100)>1e-8)
+      throw Error(`${line}行目：頻度合計が100ではありません（${p} ${s}bb ${h}）。`);
+    if(p!=='SB'&&limp!==0)throw Error(`${line}行目：SB以外のLIMP頻度は0にしてください。`);
+    const spot=(next[`${p}|${s}`]??={});
+    if(Object.hasOwn(spot,h))throw Error(`${line}行目：${p} ${s}bb ${h} が重複しています。`);
+    spot[h]=vals;count++;
+  }
+  if(!count)throw Error('入力済みの頻度がありません。既存データは変更していません。');
+  ranges=next;const saved=save();
+  return {count,skipped,aliases,saved};
+}
 function csvText(data){
   const out=['position,stack,hand,raise,limp,fold'];
   for(const p of POS)for(const s of STACKS)for(const h of allHands()){
@@ -197,20 +272,39 @@ function csvText(data){
   }return out.join('\n');
 }
 function allHands(){const a=[];for(let i=12;i>=0;i--)for(let j=12;j>=0;j--){if(i===j)a.push(RANKS[i]+RANKS[j]);else a.push(RANKS[Math.max(i,j)]+RANKS[Math.min(i,j)]+(i>j?'s':'o'))}return a}
+function templateCSV(){
+  const out=['position,stack,hand,raise,limp,fold'];
+  for(const p of POS)for(const s of STACKS)for(const h of allHands())out.push([p,s,h,'','',''].join(','));
+  return out.join('\n');
+}
 function download(name,content,type='text/csv;charset=utf-8'){
   const blob=new Blob(['\uFEFF'+content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
 }
 function updateCount(){let n=0;for(const spot of Object.values(ranges))n+=Object.keys(spot).length;const el=document.querySelector('#dataCount');if(el)el.textContent=`登録データ：${n} / 8,281ハンド（全49レンジ × 169ハンド）`}
 document.querySelector('#nextBtn').onclick=newQuestion;
 document.querySelectorAll('.action').forEach(b=>b.onclick=()=>answer(b.dataset.action));
-document.querySelector('#showBtn').onclick=showFreq;
+document.querySelector('#showBtn').onclick=()=>{
+  if(!current?.data||revealed)return;
+  showFreq();
+  document.querySelectorAll('.action').forEach(b=>b.disabled=true);
+  document.querySelector('#showBtn').disabled=true;
+  document.querySelector('#result').textContent='頻度を確認しました。この問題は回答数に含めません。';
+};
 document.querySelector('#settingsBtn').onclick=()=>document.querySelector('#settings').classList.toggle('hidden');
 document.querySelector('#position').onchange=()=>{if(current)newQuestion()};
 document.querySelector('#stack').onchange=()=>{if(current)newQuestion()};
 document.querySelector('#importBtn').onclick=()=>document.querySelector('#fileInput').click();
-document.querySelector('#fileInput').onchange=async e=>{try{parseCSV(await e.target.files[0].text());alert('CSVを読み込みました。')}catch(err){alert(err.message)}e.target.value=''};
+document.querySelector('#fileInput').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const info=parseCSV(await file.text());selectRegisteredSpot();newQuestion();
+    alert(`${info.count}ハンドを読み込みました。空欄 ${info.skipped}行をスキップしました。`+
+      (info.aliases?`\n「1」を「+1」として読み込んだ行：${info.aliases}`:'')+
+      (info.saved?'':'\nブラウザに保存できませんでした。CSV出力でバックアップしてください。'));
+  }catch(err){alert(err.message)}finally{e.target.value=''}
+};
 document.querySelector('#exportBtn').onclick=()=>download('mtt_ranges.csv',csvText(ranges));
-document.querySelector('#templateBtn').onclick=()=>download('mtt_ranges_template.csv','position,stack,hand,raise,limp,fold\n');
+document.querySelector('#templateBtn').onclick=()=>download('mtt_ranges_template.csv',templateCSV());
 document.querySelector('#clearBtn').onclick=()=>{if(confirm('登録データをすべて削除しますか？')){ranges={};save();alert('削除しました')}};
 load();
 </script>
