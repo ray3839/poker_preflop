@@ -49,7 +49,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
     <div class="controls">
       <div><label for="position">ポジション</label><select id="position">
         <option value="SB">SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
-        <option value="LJ">LJ</option><option value="HJ">HJ</option><option value="+1">+1</option><option value="UTG">UTG</option>
+        <option value="HJ">HJ</option><option value="LJ">LJ</option><option value="+1">+1</option><option value="UTG">UTG</option>
       </select></div>
       <div><label for="stack">スタック（実効）</label><select id="stack">
         <option>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
@@ -106,7 +106,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
   <footer class="notice">注意：初期状態ではGTO頻度は収録していません。GTO Wizardで確認した値をCSVで登録してからクイズを利用してください。+2は8-max対象外です。</footer>
 </main>
 <script>
-const POS=['SB','BTN','CO','LJ','HJ','+1','UTG'];
+const POS=['SB','BTN','CO','HJ','LJ','+1','UTG'];
 const STACKS=[100,60,50,40,20,12,10];
 const SUITS=['♠','♥','♦','♣'], RANKS='23456789TJQKA';
 const KEY='mttPreflopTrainerRangesV1';
