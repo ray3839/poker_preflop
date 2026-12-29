@@ -37,7 +37,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
 <body>
 <main>
   <header class="top">
-    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v2</div></div>
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v3</div></div>
     <button class="secondary small" id="settingsBtn">データ管理</button>
   </header>
 
@@ -48,20 +48,38 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
     </div>
     <div class="controls">
       <div><label for="position">ポジション</label><select id="position">
-        <option value="SB">SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
+        <option value="random">ランダム</option><option value="SB" selected>SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
         <option value="HJ">HJ</option><option value="LJ">LJ</option><option value="+1">+1</option><option value="UTG">UTG</option>
       </select></div>
       <div><label for="stack">スタック（実効）</label><select id="stack">
-        <option>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
+        <option value="random">ランダム</option><option selected>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
       </select></div>
     </div>
+    <div style="margin-top:14px">
+      <label for="rngMode">RNGの設定</label>
+      <select id="rngMode">
+        <option value="random">通常のランダム（1〜100）</option>
+        <option value="fixed">数値を指定</option>
+        <option value="range">範囲を指定して抽選</option>
+      </select>
+    </div>
+    <div id="fixedSettings" class="hidden" style="margin-top:10px">
+      <label for="fixedRng">固定する数値（1〜100の整数）</label>
+      <input id="fixedRng" type="number" min="1" max="100" step="1" value="50">
+    </div>
+    <div id="rangeSettings" class="controls hidden" style="margin-top:10px">
+      <div><label for="rngMin">下限（1〜100）</label><input id="rngMin" type="number" min="1" max="100" step="1" value="1"></div>
+      <div><label for="rngMax">上限（1〜100）</label><input id="rngMax" type="number" min="1" max="100" step="1" value="100"></div>
+    </div>
+    <p class="notice">RNG設定は次の出題時に適用されます。範囲指定では両端を含めて抽選します。ポジションとスタックのランダムは、選択条件に合う登録済みレンジを優先します。</p>
+    <p id="rngError" class="notice" role="alert" style="color:var(--red)"></p>
   </section>
 
   <section class="panel">
     <div class="meta"><span class="pill" id="spot">SB · 100bb</span><span class="pill">問題 <b id="qnum">0</b></span></div>
     <div class="hand" id="hand">A♠ K♦</div>
     <div class="rng">RNG <span id="rng">—</span></div>
-    <div class="meta"><span class="pill">1～100の一様乱数</span><span class="pill" id="dataStatus">データ未登録</span></div>
+    <div class="meta"><span class="pill">RNG 1～100</span><span class="pill" id="dataStatus">データ未登録</span></div>
     <div class="actions" id="actions">
       <button class="action raise" data-action="raise" disabled>RAISE</button>
       <button class="action limp" data-action="limp" disabled>LIMP</button>
@@ -115,9 +133,11 @@ let sourceRequest=0;
 
 function load(){try{ranges=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){ranges={}} updateCount();selectRegisteredSpot()}
 function selectRegisteredSpot(){
-  if(ranges[key()]&&Object.keys(ranges[key()]).length)return;
+  const position=document.querySelector('#position'),stack=document.querySelector('#stack');
+  if(position.value==='random'||stack.value==='random')return;
+  if(ranges[key(position.value,stack.value)]&&Object.keys(ranges[key(position.value,stack.value)]).length)return;
   const first=Object.keys(ranges)[0];
-  if(first){const [p,s]=first.split('|');document.querySelector('#position').value=p;document.querySelector('#stack').value=s}
+  if(first){const [p,s]=first.split('|');position.value=p;stack.value=s}
 }
 function save(){
   let saved=true;
@@ -142,15 +162,40 @@ const COMBOS=(()=>{
   }
   return out;
 })();
-function deal(){
-  const spotData=ranges[key()];
+function deal(position,stack){
+  const spotData=ranges[key(position,stack)];
   const pool=spotData && Object.keys(spotData).length
     ? COMBOS.filter(c=>Object.hasOwn(spotData,c.cls)) : COMBOS;
   const available=pool.length?pool:COMBOS;
   return available[Math.floor(Math.random()*available.length)];
 }
-function key(){return `${document.querySelector('#position').value}|${document.querySelector('#stack').value}`}
-function getData(cls){return ranges[key()]?.[cls]||null}
+function key(position,stack){return position+'|'+stack}
+function getData(cls,position,stack){return ranges[key(position,stack)]?.[cls]||null}
+function randomItem(items){return items[Math.floor(Math.random()*items.length)]}
+function resolveSpot(){
+  const p=document.querySelector('#position').value;
+  const s=document.querySelector('#stack').value;
+  const positions=p==='random'?POS:[p];
+  const stacks=s==='random'?STACKS:[Number(s)];
+  const candidates=[];
+  for(const position of positions)for(const stack of stacks)candidates.push({position,stack});
+  const registered=candidates.filter(c=>Object.keys(ranges[key(c.position,c.stack)]||{}).length);
+  return randomItem(registered.length?registered:candidates);
+}
+function getRng(){
+  const mode=document.querySelector('#rngMode').value;
+  const number=id=>{
+    const text=document.querySelector(id).value.trim();
+    const n=Number(text);
+    if(!text||!Number.isInteger(n)||n<1||n>100)throw Error('RNGは1〜100の整数を入力してください。');
+    return n;
+  };
+  if(mode==='fixed')return number('#fixedRng');
+  const min=mode==='range'?number('#rngMin'):1;
+  const max=mode==='range'?number('#rngMax'):100;
+  if(min>max)throw Error('RNGの下限は上限以下にしてください。');
+  return min+Math.floor(Math.random()*(max-min+1));
+}
 function chooseAction(freq,rng){
   let x=0;
   for(const act of ['raise','limp','fold']){x+=Number(freq[act]||0);if(rng<=x+1e-9)return act}
@@ -158,24 +203,36 @@ function chooseAction(freq,rng){
 }
 function pct(v){return `${Number(v).toFixed(Number(v)%1?1:0)}%`}
 function newQuestion(){
-  const h=deal(),rng=1+Math.floor(Math.random()*100), data=getData(h.cls);
-  current={...h,rng,data,correctAction:data?chooseAction(data,rng):null};
+  let rng;
+  try{rng=getRng()}catch(err){
+    document.querySelector('#rngError').textContent=err.message;
+    current=null;revealed=true;
+    document.querySelectorAll('.action').forEach(b=>b.disabled=true);
+    document.querySelector('#showBtn').disabled=true;
+    document.querySelector('#result').textContent='RNG設定を修正して「次の問題」を押してください。';
+    document.querySelector('#freqs').innerHTML='';
+    return;
+  }
+  document.querySelector('#rngError').textContent='';
+  const {position,stack}=resolveSpot();
+  const h=deal(position,stack),data=getData(h.cls,position,stack);
+  current={...h,position,stack,rng,data,correctAction:data?chooseAction(data,rng):null};
   q++;revealed=false;
   document.querySelector('#qnum').textContent=q;
   document.querySelector('#hand').textContent=h.a[0]+h.a[1]+'  '+h.b[0]+h.b[1];
   document.querySelector('#rng').textContent=rng;
-  document.querySelector('#spot').textContent=`${document.querySelector('#position').value} · ${document.querySelector('#stack').value}bb`;
+  document.querySelector('#spot').textContent=`${position} · ${stack}bb`;
   document.querySelector('#dataStatus').textContent=data?'頻度登録済み':'データ未登録';
   document.querySelector('#result').className='result neutral';
   document.querySelector('#result').textContent=data?'アクションを選択してください。':`${h.cls} の頻度データがありません。CSVに登録してください。`;
   document.querySelector('#freqs').innerHTML='';
   document.querySelector('#showBtn').disabled=!data;
-  document.querySelectorAll('.action').forEach(b=>{b.classList.remove('selected');b.disabled=!data || (b.dataset.action==='limp'&&document.querySelector('#position').value!=='SB')});
+  document.querySelectorAll('.action').forEach(b=>{b.classList.remove('selected');b.disabled=!data || (b.dataset.action==='limp'&&position!=='SB')});
   document.querySelector('#hint').textContent=`ハンド分類：${h.cls} ／ RNG：${rng}。${data?'アクションを選んでください。':'このハンドのデータを登録すると判定できます。'}`;
 }
 function showFreq(){
   if(!current?.data)return;
-  const f=current.data, pos=document.querySelector('#position').value;
+  const f=current.data, pos=current.position;
   const arr=[['RAISE',f.raise],...(pos==='SB'?[['LIMP',f.limp]]:[]),['FOLD',f.fold]];
   document.querySelector('#freqs').innerHTML=arr.map(([a,v])=>`<span class="freq">${a}：<b>${pct(v)}</b></span>`).join('');
   revealed=true;
@@ -286,6 +343,13 @@ function download(name,content,type='text/csv;charset=utf-8'){
   const blob=new Blob(['\uFEFF'+content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
 }
 function updateCount(){let n=0;for(const spot of Object.values(ranges))n+=Object.keys(spot).length;const el=document.querySelector('#dataCount');if(el)el.textContent=`登録データ：${n} / 8,281ハンド（全49レンジ × 169ハンド）`}
+function updateRngSettings(){
+  const mode=document.querySelector('#rngMode').value;
+  document.querySelector('#fixedSettings').classList.toggle('hidden',mode!=='fixed');
+  document.querySelector('#rangeSettings').classList.toggle('hidden',mode!=='range');
+  document.querySelector('#rngError').textContent='';
+}
+document.querySelector('#rngMode').onchange=updateRngSettings;
 document.querySelector('#nextBtn').onclick=newQuestion;
 document.querySelectorAll('.action').forEach(b=>b.onclick=()=>answer(b.dataset.action));
 document.querySelector('#showBtn').onclick=()=>{
