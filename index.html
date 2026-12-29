@@ -37,7 +37,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
 <body>
 <main>
   <header class="top">
-    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v3</div></div>
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v4</div></div>
     <button class="secondary small" id="settingsBtn">データ管理</button>
   </header>
 
@@ -86,7 +86,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
       <button class="action fold" data-action="fold" disabled>FOLD</button>
     </div>
     <div id="result" class="result neutral">「次の問題」を押して開始してください。</div>
-    <div class="freqs" id="freqs"></div>
+    <div class="freqs" id="freqs" aria-live="polite"></div>
     <div class="row" style="margin-top:14px">
       <button class="primary" id="nextBtn">次の問題</button>
       <button class="secondary" id="showBtn" disabled>頻度を確認</button>
@@ -233,8 +233,15 @@ function newQuestion(){
 function showFreq(){
   if(!current?.data)return;
   const f=current.data, pos=current.position;
-  const arr=[['RAISE',f.raise],...(pos==='SB'?[['LIMP',f.limp]]:[]),['FOLD',f.fold]];
-  document.querySelector('#freqs').innerHTML=arr.map(([a,v])=>`<span class="freq">${a}：<b>${pct(v)}</b></span>`).join('');
+  // In an unopened pot, the SB's limp is a complete.
+  const arr=[
+    ['レイズ / RAISE',f.raise],
+    ['フォールド / FOLD',f.fold],
+    [pos==='SB'?'コール / LIMP':'コール（対象外）',pos==='SB'?f.limp:0]
+  ];
+  document.querySelector('#freqs').innerHTML=arr.map(([a,v])=>
+    '<span class="freq">'+a+'：<b>'+Number(v)+'%</b></span>'
+  ).join('');
   revealed=true;
 }
 function answer(action){
