@@ -52,7 +52,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
         <option value="HJ">HJ</option><option value="LJ">LJ</option><option value="+1">+1</option><option value="UTG">UTG</option>
       </select></div>
       <div><label for="stack">スタック（実効）</label><select id="stack">
-        <option value="random">ランダム</option><option selected>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
+        <option value="random">ランダム</option><option>200</option><option selected>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
       </select></div>
     </div>
     <div style="margin-top:14px">
@@ -137,7 +137,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
 </main>
 <script>
 const POS=['SB','BTN','CO','HJ','LJ','+1','UTG'];
-const STACKS=[100,60,50,40,20,12,10];
+const STACKS=[200,100,60,50,40,20,12,10];
 const SUITS=['♠','♥','♦','♣'], RANKS='23456789TJQKA';
 const KEY='mttPreflopTrainerRangesV1';
 let ranges={}, current=null, q=0, answered=0, correct=0, revealed=false;
