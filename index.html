@@ -37,7 +37,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
 <body>
 <main>
   <header class="top">
-    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v4</div></div>
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v5</div></div>
     <button class="secondary small" id="settingsBtn">データ管理</button>
   </header>
 
@@ -48,13 +48,25 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
     </div>
     <div class="controls">
       <div><label for="position">ポジション</label><select id="position">
-        <option value="random">ランダム</option><option value="SB" selected>SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
+        <option value="random">ランダム</option><option value="sequential">順番に出題</option><option value="SB" selected>SB</option><option value="BTN">BTN</option><option value="CO">CO</option>
         <option value="HJ">HJ</option><option value="LJ">LJ</option><option value="+1">+1</option><option value="UTG">UTG</option>
       </select></div>
       <div><label for="stack">スタック（実効）</label><select id="stack">
         <option value="random">ランダム</option><option selected>100</option><option>60</option><option>50</option><option>40</option><option>20</option><option>12</option><option>10</option>
       </select></div>
     </div>
+    <div style="margin-top:14px">
+      <label for="handMode">出題するハンド</label>
+      <select id="handMode">
+        <option value="all">すべての登録ハンド</option>
+        <option value="boundary">境界付近のみ</option>
+      </select>
+    </div>
+    <div id="boundarySettings" class="hidden" style="margin-top:10px">
+      <label for="boundaryRadius">境界の前後</label>
+      <select id="boundaryRadius"><option value="1">前後1マス</option><option value="2">前後2マス</option></select>
+    </div>
+    <p class="notice">境界は2種類以上のアクションに頻度があるハンドです。169ハンド表を左上から行順にたどり、前後の登録済みハンドを含めます。順番出題は UTG → +1 → LJ → HJ → CO → BTN → SB の順に繰り返します。</p>
     <div style="margin-top:14px">
       <label for="rngMode">RNGの設定</label>
       <select id="rngMode">
@@ -129,12 +141,13 @@ const STACKS=[100,60,50,40,20,12,10];
 const SUITS=['♠','♥','♦','♣'], RANKS='23456789TJQKA';
 const KEY='mttPreflopTrainerRangesV1';
 let ranges={}, current=null, q=0, answered=0, correct=0, revealed=false;
-let sourceRequest=0;
+let sourceRequest=0, sequenceIndex=0;
+const SEQUENCE=['UTG','+1','LJ','HJ','CO','BTN','SB'];
 
 function load(){try{ranges=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){ranges={}} updateCount();selectRegisteredSpot()}
 function selectRegisteredSpot(){
   const position=document.querySelector('#position'),stack=document.querySelector('#stack');
-  if(position.value==='random'||stack.value==='random')return;
+  if(position.value==='random'||position.value==='sequential'||stack.value==='random')return;
   if(ranges[key(position.value,stack.value)]&&Object.keys(ranges[key(position.value,stack.value)]).length)return;
   const first=Object.keys(ranges)[0];
   if(first){const [p,s]=first.split('|');position.value=p;stack.value=s}
@@ -162,12 +175,26 @@ const COMBOS=(()=>{
   }
   return out;
 })();
+function eligibleHands(spotData){
+  if(!spotData)return [];
+  const hands=allHands();
+  if(document.querySelector('#handMode').value!=='boundary')return hands.filter(h=>spotData[h]);
+  const radius=Number(document.querySelector('#boundaryRadius').value);
+  const indices=new Set();
+  hands.forEach((h,i)=>{
+    const f=spotData[h];
+    if(f&&[f.raise,f.limp,f.fold].filter(v=>v>0).length>=2){
+      for(let j=Math.max(0,i-radius);j<=Math.min(hands.length-1,i+radius);j++)indices.add(j);
+    }
+  });
+  return hands.filter((h,i)=>indices.has(i)&&spotData[h]);
+}
 function deal(position,stack){
   const spotData=ranges[key(position,stack)];
-  const pool=spotData && Object.keys(spotData).length
-    ? COMBOS.filter(c=>Object.hasOwn(spotData,c.cls)) : COMBOS;
-  const available=pool.length?pool:COMBOS;
-  return available[Math.floor(Math.random()*available.length)];
+  const boundary=document.querySelector('#handMode').value==='boundary';
+  const allowed=new Set(eligibleHands(spotData));
+  const pool=allowed.size?COMBOS.filter(c=>allowed.has(c.cls)):boundary?[]:COMBOS;
+  return pool.length?randomItem(pool):null;
 }
 function key(position,stack){return position+'|'+stack}
 function getData(cls,position,stack){return ranges[key(position,stack)]?.[cls]||null}
@@ -175,11 +202,11 @@ function randomItem(items){return items[Math.floor(Math.random()*items.length)]}
 function resolveSpot(){
   const p=document.querySelector('#position').value;
   const s=document.querySelector('#stack').value;
-  const positions=p==='random'?POS:[p];
+  const positions=p==='random'?POS:p==='sequential'?[SEQUENCE[sequenceIndex]]:[p];
   const stacks=s==='random'?STACKS:[Number(s)];
   const candidates=[];
   for(const position of positions)for(const stack of stacks)candidates.push({position,stack});
-  const registered=candidates.filter(c=>Object.keys(ranges[key(c.position,c.stack)]||{}).length);
+  const registered=candidates.filter(c=>eligibleHands(ranges[key(c.position,c.stack)]).length);
   return randomItem(registered.length?registered:candidates);
 }
 function getRng(){
@@ -207,6 +234,11 @@ function newQuestion(){
   try{rng=getRng()}catch(err){
     document.querySelector('#rngError').textContent=err.message;
     current=null;revealed=true;
+    document.querySelector('[data-action="raise"]').textContent='RAISE';
+    document.querySelector('#spot').textContent=position+' · '+stack+'bb';
+    document.querySelector('#hand').textContent='—';
+    document.querySelector('#rng').textContent='—';
+    document.querySelector('#dataStatus').textContent='出題なし';
     document.querySelectorAll('.action').forEach(b=>b.disabled=true);
     document.querySelector('#showBtn').disabled=true;
     document.querySelector('#result').textContent='RNG設定を修正して「次の問題」を押してください。';
@@ -215,8 +247,26 @@ function newQuestion(){
   }
   document.querySelector('#rngError').textContent='';
   const {position,stack}=resolveSpot();
-  const h=deal(position,stack),data=getData(h.cls,position,stack);
+  const h=deal(position,stack);
+  if(!h){
+    current=null;revealed=true;
+    document.querySelector('[data-action="raise"]').textContent='RAISE';
+    document.querySelector('#spot').textContent=position+' · '+stack+'bb';
+    document.querySelector('#hand').textContent='—';
+    document.querySelector('#rng').textContent='—';
+    document.querySelector('#dataStatus').textContent='出題なし';
+    document.querySelectorAll('.action').forEach(b=>b.disabled=true);
+    document.querySelector('#showBtn').disabled=true;
+    document.querySelector('#freqs').innerHTML='';
+    document.querySelector('#result').textContent=position+' '+stack+'bb に境界付近の登録ハンドがありません。設定を変更するか、次の問題を押してください。';
+    if(document.querySelector('#position').value==='sequential')sequenceIndex=(sequenceIndex+1)%SEQUENCE.length;
+    return;
+  }
+  const data=getData(h.cls,position,stack);
+  if(document.querySelector('#position').value==='sequential')sequenceIndex=(sequenceIndex+1)%SEQUENCE.length;
   current={...h,position,stack,rng,data,correctAction:data?chooseAction(data,rng):null};
+  const size=data?.openBb;
+  document.querySelector('[data-action="raise"]').textContent=size!=null?'RAISE · '+size+'bb':'RAISE';
   q++;revealed=false;
   document.querySelector('#qnum').textContent=q;
   document.querySelector('#hand').textContent=h.a[0]+h.a[1]+'  '+h.b[0]+h.b[1];
@@ -304,9 +354,11 @@ function parseCSV(text,{persist=true}={}){
   const header=rows.shift().fields.map(x=>x.toLowerCase());
   const names=['position','stack','hand','raise','limp','fold'];
   const ix=Object.fromEntries(names.map(k=>[k,header.indexOf(k)]));
+  ix.open_bb=header.indexOf('open_bb');
+  if(header.filter(v=>v==='open_bb').length>1)throw Error('open_bb 列が重複しています。');
   if(names.some(k=>header.filter(v=>v===k).length!==1))
     throw Error('CSVヘッダーは position,stack,hand,raise,limp,fold にしてください。');
-  const next={};let count=0,skipped=0,aliases=0;
+  const next={},sizes={};let count=0,skipped=0,aliases=0;
   for(const {line,fields:cols} of rows){
     const raw=['raise','limp','fold'].map(k=>cols[ix[k]]??'');
     if(raw.every(v=>v==='')){skipped++;continue}
@@ -326,24 +378,36 @@ function parseCSV(text,{persist=true}={}){
     if(Math.abs(raise+limp+fold-100)>1e-8)
       throw Error(`${line}行目：頻度合計が100ではありません（${p} ${s}bb ${h}）。`);
     if(p!=='SB'&&limp!==0)throw Error(`${line}行目：SB以外のLIMP頻度は0にしてください。`);
+    const sizeText=ix.open_bb>=0?(cols[ix.open_bb]??''):'';
+    if(sizeText!==''){
+      if(!/^\d+(?:\.\d+)?$/.test(sizeText)||!Number.isFinite(Number(sizeText))||Number(sizeText)<=0||Number(sizeText)>Number(s))
+        throw Error(line+'行目：open_bb は0より大きくスタック以下の数値にしてください。');
+      const k=key(p,s),size=Number(sizeText);
+      if(sizes[k]!=null&&sizes[k]!==size)throw Error(line+'行目：同じポジション・スタックの open_bb が一致しません。');
+      sizes[k]=size;
+    }
     const spot=(next[`${p}|${s}`]??={});
     if(Object.hasOwn(spot,h))throw Error(`${line}行目：${p} ${s}bb ${h} が重複しています。`);
     spot[h]=vals;count++;
   }
   if(!count)throw Error('入力済みの頻度がありません。既存データは変更していません。');
+  for(const [k,size] of Object.entries(sizes))for(const f of Object.values(next[k]))f.openBb=size;
   ranges=next;const saved=persist?save():(updateCount(),true);
   return {count,skipped,aliases,saved};
 }
 function csvText(data){
-  const out=['position,stack,hand,raise,limp,fold'];
+  const hasSize=Object.values(data).some(spot=>Object.values(spot).some(f=>f.openBb!=null));
+  const out=['position,stack,hand,raise,limp,fold'+(hasSize?',open_bb':'')];
   for(const p of POS)for(const s of STACKS)for(const h of allHands()){
-    const f=data[`${p}|${s}`]?.[h];if(f)out.push([p,s,h,f.raise,f.limp,f.fold].join(','));
-  }return out.join('\n');
+    const f=data[key(p,s)]?.[h];
+    if(f){const row=[p,s,h,f.raise,f.limp,f.fold];if(hasSize)row.push(f.openBb??'');out.push(row.join(','))}
+  }
+  return out.join('\n');
 }
 function allHands(){const a=[];for(let i=12;i>=0;i--)for(let j=12;j>=0;j--){if(i===j)a.push(RANKS[i]+RANKS[j]);else a.push(RANKS[Math.max(i,j)]+RANKS[Math.min(i,j)]+(i>j?'s':'o'))}return a}
 function templateCSV(){
-  const out=['position,stack,hand,raise,limp,fold'];
-  for(const p of POS)for(const s of STACKS)for(const h of allHands())out.push([p,s,h,'','',''].join(','));
+  const out=['position,stack,hand,raise,limp,fold,open_bb'];
+  for(const p of POS)for(const s of STACKS)for(const h of allHands())out.push([p,s,h,'','','',''].join(','));
   return out.join('\n');
 }
 function download(name,content,type='text/csv;charset=utf-8'){
@@ -367,7 +431,12 @@ document.querySelector('#showBtn').onclick=()=>{
   document.querySelector('#result').textContent='頻度を確認しました。この問題は回答数に含めません。';
 };
 document.querySelector('#settingsBtn').onclick=()=>document.querySelector('#settings').classList.toggle('hidden');
-document.querySelector('#position').onchange=()=>{if(current)newQuestion()};
+document.querySelector('#position').onchange=()=>{sequenceIndex=0;if(current)newQuestion()};
+document.querySelector('#handMode').onchange=()=>{
+  document.querySelector('#boundarySettings').classList.toggle('hidden',document.querySelector('#handMode').value!=='boundary');
+  if(current)newQuestion();
+};
+document.querySelector('#boundaryRadius').onchange=()=>{if(current)newQuestion()};
 document.querySelector('#stack').onchange=()=>{if(current)newQuestion()};
 document.querySelector('#importBtn').onclick=()=>document.querySelector('#fileInput').click();
 function sourceStatus(message){document.querySelector('#sourceStatus').textContent=message}
