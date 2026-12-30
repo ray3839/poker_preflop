@@ -37,7 +37,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
 <body>
 <main>
   <header class="top">
-    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v5</div></div>
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v6</div></div>
     <button class="secondary small" id="settingsBtn">データ管理</button>
   </header>
 
@@ -413,7 +413,7 @@ function templateCSV(){
 function download(name,content,type='text/csv;charset=utf-8'){
   const blob=new Blob(['\uFEFF'+content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
 }
-function updateCount(){let n=0;for(const spot of Object.values(ranges))n+=Object.keys(spot).length;const el=document.querySelector('#dataCount');if(el)el.textContent=`登録データ：${n} / 8,281ハンド（全49レンジ × 169ハンド）`}
+function updateCount(){let n=0;for(const spot of Object.values(ranges))n+=Object.keys(spot).length;const el=document.querySelector('#dataCount');if(el)el.textContent=`登録データ：${n} / ${(POS.length*STACKS.length*169).toLocaleString("ja-JP")}ハンド（全${POS.length*STACKS.length}レンジ × 169ハンド）`}
 function updateRngSettings(){
   const mode=document.querySelector('#rngMode').value;
   document.querySelector('#fixedSettings').classList.toggle('hidden',mode!=='fixed');
@@ -425,7 +425,7 @@ document.querySelector('#nextBtn').onclick=newQuestion;
 document.querySelectorAll('.action').forEach(b=>b.onclick=()=>answer(b.dataset.action));
 document.querySelector('#showBtn').onclick=()=>{
   if(!current?.data||revealed)return;
-    if(!confirm('本当に頻度を確認しますか？回答数には加算されません。'))return;
+  if(!confirm('本当に頻度を確認しますか？回答数には加算されません。'))return;
   showFreq();
   document.querySelectorAll('.action').forEach(b=>b.disabled=true);
   document.querySelector('#showBtn').disabled=true;
