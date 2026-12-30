@@ -425,6 +425,7 @@ document.querySelector('#nextBtn').onclick=newQuestion;
 document.querySelectorAll('.action').forEach(b=>b.onclick=()=>answer(b.dataset.action));
 document.querySelector('#showBtn').onclick=()=>{
   if(!current?.data||revealed)return;
+    if(!confirm('本当に頻度を確認しますか？回答数には加算されません。'))return;
   showFreq();
   document.querySelectorAll('.action').forEach(b=>b.disabled=true);
   document.querySelector('#showBtn').disabled=true;
