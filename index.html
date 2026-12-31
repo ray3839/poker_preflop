@@ -20,9 +20,9 @@ button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--green);c
 .meta{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;color:var(--muted);font-size:13px}
 .pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:5px 10px}
 .rng{font-size:31px;font-weight:800;text-align:center;margin:8px 0}
-.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:15px}
+.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:15px}
 .action{background:#23334b;color:white;border:1px solid #3a4d68}.action.selected{outline:2px solid var(--blue);background:#2b4567}
-.action.raise{border-color:#287c5d}.action.limp{border-color:#8b6d32}.action.fold{border-color:#79424b}
+.action.raise{border-color:#287c5d}.action.limp{border-color:#8b6d32}.action.fold{border-color:#79424b}.action.allin{border-color:#a77be0}
 .result{padding:13px;border-radius:10px;text-align:center;margin-top:13px;font-weight:700}
 .good{background:#123a2d;color:#80e2b6}.bad{background:#421f29;color:#ff9aa3}.neutral{background:#27344a;color:#d6e2f2}
 .freqs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}.freq{padding:8px 12px;background:var(--panel2);border-radius:9px;font-size:13px}
@@ -31,13 +31,13 @@ button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--green);c
 details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .stat{background:var(--panel2);border-radius:10px;padding:10px;text-align:center}.stat b{font-size:20px;display:block}
 .hidden{display:none!important}.file{display:none}
-@media(max-width:520px){main{padding:16px 12px 40px}.controls{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr 1fr}.actions button:last-child:nth-child(3){grid-column:1/-1}.hand{font-size:50px}.panel{padding:14px}}
+@media(max-width:520px){main{padding:16px 12px 40px}.controls{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr 1fr}.hand{font-size:50px}.panel{padding:14px}}
 </style>
 </head>
 <body>
 <main>
   <header class="top">
-    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v6</div></div>
+    <div><h1>MTT Preflop Trainer</h1><div class="sub">8-max · Chip EV · 1BB ante · RFI · v7</div></div>
     <button class="secondary small" id="settingsBtn">データ管理</button>
   </header>
 
@@ -95,6 +95,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
     <div class="actions" id="actions">
       <button class="action raise" data-action="raise" disabled>RAISE</button>
       <button class="action limp" data-action="limp" disabled>LIMP</button>
+      <button class="action allin" data-action="allin" disabled>ALL-IN</button>
       <button class="action fold" data-action="fold" disabled>FOLD</button>
     </div>
     <div id="result" class="result neutral">「次の問題」を押して開始してください。</div>
@@ -118,7 +119,7 @@ details summary{cursor:pointer;font-weight:700}.stats{display:grid;grid-template
   <section class="panel hidden" id="settings">
     <details open>
       <summary>レンジデータの読み込み・管理</summary>
-      <p class="notice">CSV列：position,stack,hand,raise,limp,fold。頻度は0～100の数値（%）。SB以外はlimpを0にしてください。各ハンドの頻度合計は100にします。</p>
+      <p class="notice">CSV列：position,stack,hand,raise,limp,fold,allin。頻度は0～100の数値（%）。SB以外はlimpを0にしてください。各ハンドの頻度合計は100にします。</p>
       <div class="row">
         <button class="primary" id="importBtn">CSVを読み込む</button>
         <button class="secondary" id="exportBtn">現在のデータをCSV出力</button>
@@ -183,7 +184,7 @@ function eligibleHands(spotData){
   const indices=new Set();
   hands.forEach((h,i)=>{
     const f=spotData[h];
-    if(f&&[f.raise,f.limp,f.fold].filter(v=>v>0).length>=2){
+    if(f&&[f.raise,f.limp,f.allin||0,f.fold].filter(v=>v>0).length>=2){
       for(let j=Math.max(0,i-radius);j<=Math.min(hands.length-1,i+radius);j++)indices.add(j);
     }
   });
@@ -225,7 +226,7 @@ function getRng(){
 }
 function chooseAction(freq,rng){
   let x=0;
-  for(const act of ['raise','limp','fold']){x+=Number(freq[act]||0);if(rng<=x+1e-9)return act}
+  for(const act of ['raise','limp','allin','fold']){x+=Number(freq[act]||0);if(rng<=x+1e-9)return act}
   return 'fold';
 }
 function pct(v){return `${Number(v).toFixed(Number(v)%1?1:0)}%`}
@@ -286,6 +287,7 @@ function showFreq(){
   // In an unopened pot, the SB's limp is a complete.
   const arr=[
     ['レイズ / RAISE',f.raise],
+    ['オールイン / ALL-IN',f.allin||0],
     ['フォールド / FOLD',f.fold],
     [pos==='SB'?'コール / LIMP':'コール（対象外）',pos==='SB'?f.limp:0]
   ];
@@ -355,12 +357,16 @@ function parseCSV(text,{persist=true}={}){
   const names=['position','stack','hand','raise','limp','fold'];
   const ix=Object.fromEntries(names.map(k=>[k,header.indexOf(k)]));
   ix.open_bb=header.indexOf('open_bb');
+  ix.allin=header.indexOf('allin');
+  if(header.filter(v=>v==='allin').length>1)throw Error('allin 列が重複しています。');
   if(header.filter(v=>v==='open_bb').length>1)throw Error('open_bb 列が重複しています。');
   if(names.some(k=>header.filter(v=>v===k).length!==1))
     throw Error('CSVヘッダーは position,stack,hand,raise,limp,fold にしてください。');
   const next={},sizes={};let count=0,skipped=0,aliases=0;
   for(const {line,fields:cols} of rows){
     const raw=['raise','limp','fold'].map(k=>cols[ix[k]]??'');
+    const allinText=ix.allin>=0?(cols[ix.allin]??''):'';
+    if(allinText!=='')raw.push(allinText);
     if(raw.every(v=>v==='')){skipped++;continue}
     if(raw.some(v=>v===''))throw Error(`${line}行目：Raise / Limp / Fold をすべて入力してください。`);
     if(cols.length!==header.length)throw Error(`${line}行目：列数を確認してください。`);
@@ -372,10 +378,10 @@ function parseCSV(text,{persist=true}={}){
       throw Error(`${line}行目：ポジション・スタック・ハンドを確認してください（${p} / ${stackText} / ${h}）。`);
     if(raw.some(v=>!/^\d+(?:\.\d+)?$|^\.\d+$/.test(v)))
       throw Error(`${line}行目：頻度は0～100の数値で入力してください。`);
-    const [raise,limp,fold]=raw.map(Number),vals={raise,limp,fold};
+    const [raise,limp,fold,allin=0]=raw.map(Number),vals={raise,limp,fold,allin};
     if(Object.values(vals).some(v=>!Number.isFinite(v)||v<0||v>100))
       throw Error(`${line}行目：頻度は0～100で入力してください。`);
-    if(Math.abs(raise+limp+fold-100)>1e-8)
+    if(Math.abs(raise+limp+fold+allin-100)>1e-8)
       throw Error(`${line}行目：頻度合計が100ではありません（${p} ${s}bb ${h}）。`);
     if(p!=='SB'&&limp!==0)throw Error(`${line}行目：SB以外のLIMP頻度は0にしてください。`);
     const sizeText=ix.open_bb>=0?(cols[ix.open_bb]??''):'';
@@ -397,17 +403,17 @@ function parseCSV(text,{persist=true}={}){
 }
 function csvText(data){
   const hasSize=Object.values(data).some(spot=>Object.values(spot).some(f=>f.openBb!=null));
-  const out=['position,stack,hand,raise,limp,fold'+(hasSize?',open_bb':'')];
+  const out=['position,stack,hand,raise,limp,fold,allin'+(hasSize?',open_bb':'')];
   for(const p of POS)for(const s of STACKS)for(const h of allHands()){
     const f=data[key(p,s)]?.[h];
-    if(f){const row=[p,s,h,f.raise,f.limp,f.fold];if(hasSize)row.push(f.openBb??'');out.push(row.join(','))}
+    if(f){const row=[p,s,h,f.raise,f.limp,f.fold,f.allin??0];if(hasSize)row.push(f.openBb??'');out.push(row.join(','))}
   }
   return out.join('\n');
 }
 function allHands(){const a=[];for(let i=12;i>=0;i--)for(let j=12;j>=0;j--){if(i===j)a.push(RANKS[i]+RANKS[j]);else a.push(RANKS[Math.max(i,j)]+RANKS[Math.min(i,j)]+(i>j?'s':'o'))}return a}
 function templateCSV(){
-  const out=['position,stack,hand,raise,limp,fold,open_bb'];
-  for(const p of POS)for(const s of STACKS)for(const h of allHands())out.push([p,s,h,'','','',''].join(','));
+  const out=['position,stack,hand,raise,limp,fold,allin,open_bb'];
+  for(const p of POS)for(const s of STACKS)for(const h of allHands())out.push([p,s,h,'','','','',''].join(','));
   return out.join('\n');
 }
 function download(name,content,type='text/csv;charset=utf-8'){
